@@ -1,0 +1,509 @@
+-- Mukul Hub v9.4 Big Update (Steal An Egg)
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local VirtualUser = game:GetService("VirtualUser")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local existingGui = PlayerGui:FindFirstChild("MukulHubV94")
+if existingGui then
+	existingGui:Destroy()
+end
+
+local State = {
+	SpeedValue = 16,
+	MaxSafeSpeed = 45,
+	ScanEnabled = false,
+	AuraEnabled = false,
+	AuraRange = 18,
+	MinRange = 5,
+	MaxRange = 40,
+	RangeStep = 5,
+	HitboxEnabled = false,
+	HitboxSizeValue = 8,
+	MinHitboxSize = 4,
+	MaxHitboxSize = 16,
+	HitboxStep = 2,
+	TurkeyEventEnabled = false,
+	SkyfallEventEnabled = false,
+	ButterflyEventEnabled = false,
+	StormRushEnabled = false,
+	AutoStealEnabled = false,
+	TweenSpeedPercent = 200,
+	FavoriteKey = nil,
+	StealPanelOpen = true,
+	ESPEnabled = false,
+	AntiAFKEnabled = false,
+	RarityFilterIndex = 1,
+	LastStatusMsg = "Mukul Hub v9.4 Big Update Ready",
+
+	-- User Settings
+	SettingsOpen = false,
+	RGBEnabled = true,
+	ColorPresetIndex = 1,
+	UIScaleIndex = 2,
+}
+
+local RarityFilters = { "All", "Mythic", "Cosmic", "Eternal", "Secret", "Rainbow", "Gold" }
+local TweenSpeedPresets = { 100, 150, 200, 250 }
+local TweenSpeedIndex = 3
+
+local ColorPresets = {
+	{ name = "Electric Cyan", color = Color3.fromRGB(0, 215, 255) },
+	{ name = "Neon Violet", color = Color3.fromRGB(168, 85, 247) },
+	{ name = "Emerald", color = Color3.fromRGB(34, 197, 94) },
+	{ name = "Solar Gold", color = Color3.fromRGB(250, 204, 21) },
+	{ name = "Crimson Rose", color = Color3.fromRGB(244, 63, 94) },
+}
+
+local UIScaleOptions = {
+	{ name = "Small", scale = 0.85 },
+	{ name = "Normal", scale = 1.0 },
+	{ name = "Large", scale = 1.15 },
+}
+
+local DefaultPositions = {
+	UIToggle = UDim2.new(0.03, 0, 0.05, 0),
+	MainFrame = UDim2.new(0.03, 0, 0.11, 0),
+	StealToggle = UDim2.new(1, -142, 0.05, 0),
+	StealPanel = UDim2.new(1, -304, 0.11, 0),
+}
+
+local RunningTasks = {
+	Aura = false,
+	Scan = false,
+	Turkey = false,
+	Skyfall = false,
+	Butterfly = false,
+	StormRush = false,
+	AutoSteal = false,
+	EggESP = false,
+	PanelRefresh = false,
+}
+
+local Connections = {}
+local OriginalHitboxes = {}
+local PlayerESPHighlights = {}
+local EggESPObjects = {}
+local ActiveTween = nil
+
+local function disconnectAll()
+	for name, conn in pairs(Connections) do
+		if conn then
+			conn:Disconnect()
+			Connections[name] = nil
+		end
+	end
+end
+
+local function getChar()
+	return LocalPlayer.Character
+end
+
+local function getHRP()
+	local char = getChar()
+	return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function getHumanoid()
+	local char = getChar()
+	return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function makeButton(parent, size, pos, text, bgColor, textSize)
+	local btn = Instance.new("TextButton")
+	btn.Size = size
+	btn.Position = pos
+	btn.BackgroundColor3 = bgColor or Color3.fromRGB(38, 43, 58)
+	btn.Text = text
+	btn.TextColor3 = Color3.fromRGB(245, 248, 255)
+	btn.TextSize = textSize or 12
+	btn.Font = Enum.Font.GothamBold
+	btn.AutoButtonColor = true
+	btn.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 7)
+	corner.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 1
+	stroke.Color = Color3.fromRGB(68, 76, 102)
+	stroke.Transparency = 0.45
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = btn
+
+	return btn
+end
+
+-- ScreenGui
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "MukulHubV94"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = PlayerGui
+
+-- Floating Main UI Toggle
+local UIToggleBtn = makeButton(ScreenGui, UDim2.new(0, 114, 0, 30), DefaultPositions.UIToggle, "MUKUL: HIDE", Color3.fromRGB(20, 23, 33), 12)
+UIToggleBtn.Active = true
+UIToggleBtn.Draggable = true
+local UIToggleStroke = UIToggleBtn:FindFirstChildOfClass("UIStroke")
+UIToggleStroke.Thickness = 1.6
+
+-- Side Steal Panel Toggle
+local StealPanelToggleBtn = makeButton(ScreenGui, UDim2.new(0, 128, 0, 28), DefaultPositions.StealToggle, "STEAL PANEL: ON", Color3.fromRGB(20, 23, 33), 11)
+StealPanelToggleBtn.Active = true
+StealPanelToggleBtn.Draggable = true
+local StealToggleStroke = StealPanelToggleBtn:FindFirstChildOfClass("UIStroke")
+StealToggleStroke.Thickness = 1.6
+
+-- Card-Based Steal Panel Frame
+local StealPanelFrame = Instance.new("Frame")
+StealPanelFrame.Name = "StealPanelFrame"
+StealPanelFrame.Size = UDim2.new(0, 286, 0, 376)
+StealPanelFrame.Position = DefaultPositions.StealPanel
+StealPanelFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 27)
+StealPanelFrame.BorderSizePixel = 0
+StealPanelFrame.Active = true
+StealPanelFrame.Draggable = true
+StealPanelFrame.Visible = State.StealPanelOpen
+StealPanelFrame.Parent = ScreenGui
+
+local StealPanelCorner = Instance.new("UICorner")
+StealPanelCorner.CornerRadius = UDim.new(0, 10)
+StealPanelCorner.Parent = StealPanelFrame
+
+local StealPanelStroke = Instance.new("UIStroke")
+StealPanelStroke.Thickness = 2
+StealPanelStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+StealPanelStroke.Parent = StealPanelFrame
+
+local StealHeader = Instance.new("Frame")
+StealHeader.Size = UDim2.new(1, 0, 0, 34)
+StealHeader.Position = UDim2.new(0, 0, 0, 0)
+StealHeader.BackgroundColor3 = Color3.fromRGB(28, 44, 86)
+StealHeader.BorderSizePixel = 0
+StealHeader.Parent = StealPanelFrame
+
+local StealHeaderCorner = Instance.new("UICorner")
+StealHeaderCorner.CornerRadius = UDim.new(0, 10)
+StealHeaderCorner.Parent = StealHeader
+
+local StealPanelTitle = Instance.new("TextLabel")
+StealPanelTitle.Size = UDim2.new(1, -96, 1, 0)
+StealPanelTitle.Position = UDim2.new(0, 10, 0, 0)
+StealPanelTitle.BackgroundTransparency = 1
+StealPanelTitle.Text = "Steal Panel"
+StealPanelTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+StealPanelTitle.TextSize = 15
+StealPanelTitle.Font = Enum.Font.GothamBlack
+StealPanelTitle.TextXAlignment = Enum.TextXAlignment.Left
+StealPanelTitle.Parent = StealHeader
+
+local SideFilterBtn = makeButton(StealHeader, UDim2.new(0, 78, 0, 24), UDim2.new(1, -86, 0, 5), "All", Color3.fromRGB(20, 25, 42), 11)
+
+-- Top Bar: Auto Steal (Red/Green) + Tween Speed (Green)
+local SideAutoStealBtn = makeButton(StealPanelFrame, UDim2.new(0, 118, 0, 30), UDim2.new(0, 8, 0, 40), "Auto Steal: OFF", Color3.fromRGB(190, 38, 48), 12)
+local SideTweenSpeedBtn = makeButton(StealPanelFrame, UDim2.new(0, 146, 0, 30), UDim2.new(0, 132, 0, 40), "Tween Speed: 200%", Color3.fromRGB(72, 185, 36), 12)
+
+-- Scrolling Target Cards Container
+local TargetScroll = Instance.new("ScrollingFrame")
+TargetScroll.Name = "TargetScroll"
+TargetScroll.Size = UDim2.new(1, -16, 1, -82)
+TargetScroll.Position = UDim2.new(0, 8, 0, 76)
+TargetScroll.BackgroundColor3 = Color3.fromRGB(21, 24, 35)
+TargetScroll.BorderSizePixel = 0
+TargetScroll.ScrollBarThickness = 4
+TargetScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+TargetScroll.Parent = StealPanelFrame
+
+local TargetScrollCorner = Instance.new("UICorner")
+TargetScrollCorner.CornerRadius = UDim.new(0, 8)
+TargetScrollCorner.Parent = TargetScroll
+
+local TargetListLayout = Instance.new("UIListLayout")
+TargetListLayout.Padding = UDim.new(0, 6)
+TargetListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+TargetListLayout.Parent = TargetScroll
+
+local TargetListPad = Instance.new("UIPadding")
+TargetListPad.PaddingTop = UDim.new(0, 6)
+TargetListPad.PaddingBottom = UDim.new(0, 6)
+TargetListPad.PaddingLeft = UDim.new(0, 6)
+TargetListPad.PaddingRight = UDim.new(0, 6)
+TargetListPad.Parent = TargetScroll
+
+-- Main Hub Frame
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 276, 0, 672)
+MainFrame.Position = DefaultPositions.MainFrame
+MainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 29)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 11)
+MainCorner.Parent = MainFrame
+
+local MainScale = Instance.new("UIScale")
+MainScale.Scale = UIScaleOptions[State.UIScaleIndex].scale
+MainScale.Parent = MainFrame
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Thickness = 2
+MainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+MainStroke.Parent = MainFrame
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -44, 0, 30)
+TitleLabel.Position = UDim2.new(0, 12, 0, 4)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "MUKUL HUB  v9.4"
+TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+TitleLabel.TextSize = 15
+TitleLabel.Font = Enum.Font.GothamBlack
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = MainFrame
+
+local CloseBtn = makeButton(MainFrame, UDim2.new(0, 26, 0, 26), UDim2.new(1, -34, 0, 6), "X", Color3.fromRGB(190, 48, 62), 13)
+
+-- Main Content
+local MainContent = Instance.new("Frame")
+MainContent.Name = "MainContent"
+MainContent.Size = UDim2.new(1, 0, 1, -38)
+MainContent.Position = UDim2.new(0, 0, 0, 38)
+MainContent.BackgroundTransparency = 1
+MainContent.Parent = MainFrame
+
+-- Settings Panel
+local SettingsPanel = Instance.new("Frame")
+SettingsPanel.Name = "SettingsPanel"
+SettingsPanel.Size = UDim2.new(1, -28, 0, 228)
+SettingsPanel.Position = UDim2.new(0, 14, 0, 468)
+SettingsPanel.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
+SettingsPanel.BorderSizePixel = 0
+SettingsPanel.Visible = false
+SettingsPanel.Parent = MainFrame
+
+local SettingsPanelCorner = Instance.new("UICorner")
+SettingsPanelCorner.CornerRadius = UDim.new(0, 8)
+SettingsPanelCorner.Parent = SettingsPanel
+
+local SettingsPanelStroke = Instance.new("UIStroke")
+SettingsPanelStroke.Thickness = 1.4
+SettingsPanelStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+SettingsPanelStroke.Parent = SettingsPanel
+
+local SettingsTitle = Instance.new("TextLabel")
+SettingsTitle.Size = UDim2.new(1, -16, 0, 24)
+SettingsTitle.Position = UDim2.new(0, 8, 0, 6)
+SettingsTitle.BackgroundTransparency = 1
+SettingsTitle.Text = "⚙ HUB SETTINGS"
+SettingsTitle.TextColor3 = Color3.fromRGB(235, 240, 255)
+SettingsTitle.TextSize = 13
+SettingsTitle.Font = Enum.Font.GothamBlack
+SettingsTitle.TextXAlignment = Enum.TextXAlignment.Left
+SettingsTitle.Parent = SettingsPanel
+
+local RgbModeBtn = makeButton(SettingsPanel, UDim2.new(1, -16, 0, 30), UDim2.new(0, 8, 0, 34), "Colour Mode: RGB (ON)", Color3.fromRGB(40, 46, 64), 12)
+local ColorPresetBtn = makeButton(SettingsPanel, UDim2.new(1, -16, 0, 30), UDim2.new(0, 8, 0, 70), "UI Colour: " .. ColorPresets[State.ColorPresetIndex].name, Color3.fromRGB(40, 46, 64), 12)
+local UISizeBtn = makeButton(SettingsPanel, UDim2.new(1, -16, 0, 30), UDim2.new(0, 8, 0, 106), "UI Size: " .. UIScaleOptions[State.UIScaleIndex].name, Color3.fromRGB(40, 46, 64), 12)
+local ResetPosBtn = makeButton(SettingsPanel, UDim2.new(1, -16, 0, 30), UDim2.new(0, 8, 0, 142), "Reset UI Pos", Color3.fromRGB(40, 46, 64), 12)
+local BackFromSettingsBtn = makeButton(SettingsPanel, UDim2.new(1, -16, 0, 28), UDim2.new(0, 8, 0, 184), "← Back to Features", Color3.fromRGB(56, 63, 84), 12)
+
+-- Speed Row
+local SpeedBox = Instance.new("TextBox")
+SpeedBox.Size = UDim2.new(0, 150, 0, 30)
+SpeedBox.Position = UDim2.new(0, 14, 0, 2)
+SpeedBox.BackgroundColor3 = Color3.fromRGB(32, 36, 50)
+SpeedBox.Text = tostring(State.SpeedValue)
+SpeedBox.PlaceholderText = "Speed (8-45)"
+SpeedBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+SpeedBox.TextSize = 13
+SpeedBox.Font = Enum.Font.GothamBold
+SpeedBox.ClearTextOnFocus = false
+SpeedBox.Parent = MainContent
+
+local SpeedBoxCorner = Instance.new("UICorner")
+SpeedBoxCorner.CornerRadius = UDim.new(0, 7)
+SpeedBoxCorner.Parent = SpeedBox
+
+local ApplySpeedBtn = makeButton(MainContent, UDim2.new(0, 88, 0, 30), UDim2.new(0, 174, 0, 2), "Set Speed", Color3.fromRGB(0, 165, 120), 12)
+
+-- TP & Quick Collect Row
+local TpEggBtn = makeButton(MainContent, UDim2.new(0, 120, 0, 30), UDim2.new(0, 14, 0, 38), "Tween Nearest", Color3.fromRGB(40, 46, 64), 12)
+local QuickCollectBtn = makeButton(MainContent, UDim2.new(0, 120, 0, 30), UDim2.new(0, 142, 0, 38), "Quick Steal", Color3.fromRGB(40, 46, 64), 12)
+
+-- Bat Kill Aura + Range Controls
+local AuraToggleBtn = makeButton(MainContent, UDim2.new(1, -28, 0, 30), UDim2.new(0, 14, 0, 74), "Bat Kill Aura: OFF", Color3.fromRGB(40, 46, 64), 13)
+
+local RangeMinusBtn = makeButton(MainContent, UDim2.new(0, 46, 0, 28), UDim2.new(0, 14, 0, 110), "-", Color3.fromRGB(52, 58, 78), 16)
+local RangeLabel = Instance.new("TextLabel")
+RangeLabel.Size = UDim2.new(0, 144, 0, 28)
+RangeLabel.Position = UDim2.new(0, 66, 0, 110)
+RangeLabel.BackgroundColor3 = Color3.fromRGB(28, 32, 44)
+RangeLabel.Text = "Aura Range: " .. tostring(State.AuraRange)
+RangeLabel.TextColor3 = Color3.fromRGB(225, 230, 245)
+RangeLabel.TextSize = 12
+RangeLabel.Font = Enum.Font.GothamBold
+RangeLabel.Parent = MainContent
+local RangeLabelCorner = Instance.new("UICorner")
+RangeLabelCorner.CornerRadius = UDim.new(0, 7)
+RangeLabelCorner.Parent = RangeLabel
+local RangePlusBtn = makeButton(MainContent, UDim2.new(0, 46, 0, 28), UDim2.new(0, 216, 0, 110), "+", Color3.fromRGB(52, 58, 78), 16)
+
+-- Hitbox Expander + Size Controls
+local HitboxToggleBtn = makeButton(MainContent, UDim2.new(1, -28, 0, 30), UDim2.new(0, 14, 0, 144), "Hitbox Expander: OFF", Color3.fromRGB(40, 46, 64), 13)
+
+local HitboxMinusBtn = makeButton(MainContent, UDim2.new(0, 46, 0, 28), UDim2.new(0, 14, 0, 180), "-", Color3.fromRGB(52, 58, 78), 16)
+local HitboxSizeLabel = Instance.new("TextLabel")
+HitboxSizeLabel.Size = UDim2.new(0, 144, 0, 28)
+HitboxSizeLabel.Position = UDim2.new(0, 66, 0, 180)
+HitboxSizeLabel.BackgroundColor3 = Color3.fromRGB(28, 32, 44)
+HitboxSizeLabel.Text = "Hitbox Size: " .. tostring(State.HitboxSizeValue)
+HitboxSizeLabel.TextColor3 = Color3.fromRGB(225, 230, 245)
+HitboxSizeLabel.TextSize = 12
+HitboxSizeLabel.Font = Enum.Font.GothamBold
+HitboxSizeLabel.Parent = MainContent
+local HitboxSizeCorner = Instance.new("UICorner")
+HitboxSizeCorner.CornerRadius = UDim.new(0, 7)
+HitboxSizeCorner.Parent = HitboxSizeLabel
+local HitboxPlusBtn = makeButton(MainContent, UDim2.new(0, 46, 0, 28), UDim2.new(0, 216, 0, 180), "+", Color3.fromRGB(52, 58, 78), 16)
+
+-- Auto Event Toggles
+local TurkeyToggleBtn = makeButton(MainContent, UDim2.new(1, -28, 0, 30), UDim2.new(0, 14, 0, 214), "Auto Turkey Event: OFF", Color3.fromRGB(40, 46, 64), 13)
+local SkyfallToggleBtn = makeButton(MainContent, UDim2.new(1, -28, 0, 30), UDim2.new(0, 14, 0, 250), "Auto Skyfall Event: OFF", Color3.fromRGB(40, 46, 64), 13)
+local ButterflyToggleBtn = makeButton(MainContent, UDim2.new(1, -28, 0, 30), UDim2.new(0, 14, 0, 286), "Auto Butterfly Bloom: OFF", Color3.fromRGB(40, 46, 64), 13)
+local StormRushToggleBtn = makeButton(MainContent, UDim2.new(1, -28, 0, 30), UDim2.new(0, 14, 0, 322), "Auto Storm Rush: OFF", Color3.fromRGB(40, 46, 64), 13)
+
+-- ESP & Anti-AFK
+local EspToggleBtn = makeButton(MainContent, UDim2.new(0, 120, 0, 30), UDim2.new(0, 14, 0, 358), "Egg+Plr ESP: OFF", Color3.fromRGB(40, 46, 64), 12)
+local AntiAfkToggleBtn = makeButton(MainContent, UDim2.new(0, 120, 0, 30), UDim2.new(0, 142, 0, 358), "Anti-AFK: OFF", Color3.fromRGB(40, 46, 64), 12)
+
+-- Scanner
+local ScanToggleBtn = makeButton(MainContent, UDim2.new(1, -28, 0, 30), UDim2.new(0, 14, 0, 394), "Nearby Scanner: OFF", Color3.fromRGB(40, 46, 64), 13)
+
+-- Settings & Stop All
+local SettingsToggleBtn = makeButton(MainContent, UDim2.new(0, 120, 0, 30), UDim2.new(0, 14, 0, 430), "Settings", Color3.fromRGB(40, 46, 64), 12)
+local StopAllBtn = makeButton(MainContent, UDim2.new(0, 120, 0, 30), UDim2.new(0, 142, 0, 430), "Stop All", Color3.fromRGB(178, 42, 56), 12)
+
+-- Status Box
+local InfoLabel = Instance.new("TextLabel")
+InfoLabel.Size = UDim2.new(1, -28, 0, 154)
+InfoLabel.Position = UDim2.new(0, 14, 0, 468)
+InfoLabel.BackgroundColor3 = Color3.fromRGB(26, 29, 40)
+InfoLabel.Text = "⚡ Mukul Hub v9.4 Ready\nActive: 0/10 (None)"
+InfoLabel.TextColor3 = Color3.fromRGB(200, 210, 235)
+InfoLabel.TextSize = 12
+InfoLabel.Font = Enum.Font.GothamBold
+InfoLabel.TextWrapped = true
+InfoLabel.Parent = MainContent
+local InfoCorner = Instance.new("UICorner")
+InfoCorner.CornerRadius = UDim.new(0, 7)
+InfoCorner.Parent = InfoLabel
+
+local function getActiveFeaturesSummary()
+	local activeList = {}
+	if State.AuraEnabled then table.insert(activeList, "Aura") end
+	if State.HitboxEnabled then table.insert(activeList, "Hitbox") end
+	if State.TurkeyEventEnabled then table.insert(activeList, "Turkey") end
+	if State.SkyfallEventEnabled then table.insert(activeList, "Skyfall") end
+	if State.ButterflyEventEnabled then table.insert(activeList, "Butterfly") end
+	if State.StormRushEnabled then table.insert(activeList, "StormRush") end
+	if State.ESPEnabled then table.insert(activeList, "ESP") end
+	if State.AntiAFKEnabled then table.insert(activeList, "Anti-AFK") end
+	if State.ScanEnabled then table.insert(activeList, "Scanner") end
+	if State.AutoStealEnabled then table.insert(activeList, "AutoSteal") end
+
+	local count = #activeList
+	local listText = (count > 0) and table.concat(activeList, ", ") or "None"
+	return string.format("Active: %d/10 (%s)", count, listText)
+end
+
+local function refreshStatusBox(customMsg)
+	if customMsg then
+		State.LastStatusMsg = customMsg
+	end
+	InfoLabel.Text = State.LastStatusMsg .. "\n" .. getActiveFeaturesSummary()
+end
+
+local function applyAccentColor(accentColor)
+	MainStroke.Color = accentColor
+	UIToggleStroke.Color = accentColor
+	StealToggleStroke.Color = accentColor
+	StealPanelStroke.Color = accentColor
+	SettingsPanelStroke.Color = accentColor
+	TitleLabel.TextColor3 = accentColor
+	ApplySpeedBtn.BackgroundColor3 = accentColor
+
+	if State.AuraEnabled then AuraToggleBtn.BackgroundColor3 = accentColor end
+	if State.HitboxEnabled then HitboxToggleBtn.BackgroundColor3 = accentColor end
+	if State.TurkeyEventEnabled then TurkeyToggleBtn.BackgroundColor3 = accentColor end
+	if State.SkyfallEventEnabled then SkyfallToggleBtn.BackgroundColor3 = accentColor end
+	if State.ButterflyEventEnabled then ButterflyToggleBtn.BackgroundColor3 = accentColor end
+	if State.StormRushEnabled then StormRushToggleBtn.BackgroundColor3 = accentColor end
+	if State.ESPEnabled then EspToggleBtn.BackgroundColor3 = accentColor end
+	if State.AntiAFKEnabled then AntiAfkToggleBtn.BackgroundColor3 = accentColor end
+	if State.ScanEnabled then ScanToggleBtn.BackgroundColor3 = accentColor end
+end
+
+local hue = 0
+Connections.RGB = RunService.RenderStepped:Connect(function(dt)
+	if State.RGBEnabled then
+		hue = (hue + dt * 0.25) % 1
+		applyAccentColor(Color3.fromHSV(hue, 0.85, 1))
+	else
+		applyAccentColor(ColorPresets[State.ColorPresetIndex].color)
+	end
+end)
+
+local function setSettingsOpen(open)
+	State.SettingsOpen = open
+	SettingsPanel.Visible = open
+	InfoLabel.Visible = not open
+	SettingsToggleBtn.Text = open and "Settings (Open)" or "Settings"
+	refreshStatusBox()
+end
+
+local function resetUIPositions()
+	UIToggleBtn.Position = DefaultPositions.UIToggle
+	MainFrame.Position = DefaultPositions.MainFrame
+	StealPanelToggleBtn.Position = DefaultPositions.StealToggle
+	StealPanelFrame.Position = DefaultPositions.StealPanel
+	refreshStatusBox("UI positions reset to default.")
+end
+
+-- Smooth Tween Helper (Safer than instant snap)
+local function tweenToPosition(targetPos)
+	local root = getHRP()
+	if not root then return false end
+
+	if ActiveTween then
+		pcall(function() ActiveTween:Cancel() end)
+		ActiveTween = nil
+	end
+
+	local dist = (root.Position - targetPos).Magnitude
+	local baseSpeed = 42 * (State.TweenSpeedPercent / 100)
+	local duration = math.clamp(dist / math.max(baseSpeed, 10), 0.12, 1.4)
+
+	local goal = { CFrame = CFrame.new(targetPos + Vector3.new(0, 3, 0)) }
+	local info = TweenInfo.new(duration, Enum.EasingStyle.Linear)
+	ActiveTween = TweenService:Create(root, info, goal)
+	ActiveTween:Play()
+
+	local completed = false
+	local conn
+	conn = ActiveTween.Completed:Connect(function()
+		completed = true
+		if conn then conn:Disconnect() end
+	end)
+
+	local elapsed = 0
+	while not completed and elapsed < duration + 
